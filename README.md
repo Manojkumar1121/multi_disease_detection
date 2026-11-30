@@ -105,11 +105,15 @@ python train.py --force
 streamlit run app.py
 ```
 
-### 4. Docker Build & Run
+### 4. Docker & Docker Compose (Recommended)
+Run from a fresh clone using the multi-stage container build (runs as non-root `appuser`, builds models at image build time, checks `/_stcore/health`, and persists `app.db` in the `app_data` volume):
 ```bash
-docker build -t multi-disease-app .
-docker run -p 8501:8501 multi-disease-app
+# Optional: customize environment variables from .env.example
+cp .env.example .env
+
+docker compose up --build
 ```
+The app will be available at `http://localhost:8501`.
 
 ---
 

@@ -11,7 +11,7 @@ from typing import Optional, Dict, Any, List, Tuple
 import bcrypt
 
 DB_DIR = "data"
-DB_PATH = os.path.join(DB_DIR, "app.db")
+DB_PATH = os.getenv("APP_DB_PATH", os.path.join(DB_DIR, "app.db"))
 MIN_PASSWORD_LENGTH = 8
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300
