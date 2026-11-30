@@ -172,3 +172,71 @@ def test_login_rate_limiting_and_lockout(temp_db):
         "ratelimit_user", db_path=temp_db, now=t0 + 10 + LOCKOUT_SECONDS + 2
     )
     assert locked_after is False
+
+
+def test_postgres_backend_adapter_and_queries(monkeypatch, tmp_path):
+    """Verify PostgreSQL routing, SQL adaptation, and CRUD paths using a fake psycopg connection."""
+    import auth
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@postgres:5432/multi_disease")
+
+    # Explicit local file path must still resolve to SQLite for isolated tests
+    local_target, is_pg_local = auth._resolve_target(str(tmp_path / "local.db"))
+    assert is_pg_local is False
+    assert local_target.endswith("local.db")
+
+    # None target must pick up DATABASE_URL -> PostgreSQL
+    pg_target, is_pg_env = auth._resolve_target(None)
+    assert is_pg_env is True
+    assert pg_target.startswith("postgresql://")
+    assert auth._adapt_sql("SELECT * FROM users WHERE username = ?", True) == "SELECT * FROM users WHERE username = %s"
+
+    executed = []
+
+    class _FakeCursor:
+        def execute(self, sql, params=None):
+            executed.append((sql.strip(), params))
+
+        def fetchone(self):
+            sql = executed[-1][0]
+            if "RETURNING id" in sql:
+                return {"id": 42}
+            if "FROM users" in sql:
+                return {"id": 7, "username": "pg_user", "password_hash": hash_password("PgPass123!")}
+            return None
+
+        def fetchall(self):
+            return [{"id": 42, "patient_name": "P1", "top_prediction": "Flu"}]
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(auth.psycopg, "connect", lambda target, row_factory=None: _FakeConn())
+
+    ok, msg = register_user("pg_user", "PgPass123!")
+    assert ok is True
+    assert "Account created" in msg
+    assert any("SERIAL PRIMARY KEY" in s for s, _ in executed)
+    assert any("%s" in s for s, _ in executed)
+
+    user, auth_msg = authenticate_user_with_status("pg_user", "PgPass123!")
+    assert user is not None and user["id"] == 7
+    assert auth_msg == "Login successful!"
+
+    rec_id = save_assessment(7, "P1", 30, "cough", "Flu", 0.9, "[]")
+    assert rec_id == 42
+    assert any("RETURNING id" in s for s, _ in executed)
+
+    rows = get_user_assessments(7)
+    assert len(rows) == 1 and rows[0]["top_prediction"] == "Flu"
+

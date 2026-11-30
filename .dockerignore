@@ -20,3 +20,7 @@ mlartifacts
 README.md
 DATASET.md
 LICENSE
+docs
+k8s
+terraform
+monitoring

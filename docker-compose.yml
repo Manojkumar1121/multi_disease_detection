@@ -1,4 +1,19 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-multi_disease}
+      POSTGRES_USER: ${POSTGRES_USER:-appuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_local_pg}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-appuser} -d $${POSTGRES_DB:-multi_disease}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   app:
     build:
       context: .
@@ -8,10 +23,14 @@ services:
       - "${STREAMLIT_SERVER_PORT:-8501}:8501"
     environment:
       APP_DB_PATH: ${APP_DB_PATH:-/app/data/app.db}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-appuser}:${POSTGRES_PASSWORD:-dev_local_pg}@postgres:5432/${POSTGRES_DB:-multi_disease}
       MIN_ENSEMBLE_MACRO_F1: ${MIN_ENSEMBLE_MACRO_F1:-0.90}
       MLFLOW_DISABLE_AGENT_HINT: ${MLFLOW_DISABLE_AGENT_HINT:-1}
     volumes:
       - app_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
       interval: 30s
@@ -30,10 +49,14 @@ services:
     environment:
       API_KEY: ${API_KEY:-changeme}
       APP_DB_PATH: ${APP_DB_PATH:-/app/data/app.db}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-appuser}:${POSTGRES_PASSWORD:-dev_local_pg}@postgres:5432/${POSTGRES_DB:-multi_disease}
       MIN_ENSEMBLE_MACRO_F1: ${MIN_ENSEMBLE_MACRO_F1:-0.90}
       MLFLOW_DISABLE_AGENT_HINT: "1"
     volumes:
       - app_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 15s
@@ -70,6 +93,8 @@ services:
 
 volumes:
   app_data:
+    driver: local
+  pg_data:
     driver: local
   grafana_data:
     driver: local

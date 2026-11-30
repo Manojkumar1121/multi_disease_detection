@@ -1,76 +1,89 @@
 # Multi-Disease Detection & Decision Support System
 
-An intelligent, clinically-informed multi-disease risk assessment application built with Streamlit and scikit-learn. The system evaluates 24 binary symptom indicators to provide calibrated soft-voting ensemble predictions across 10 disease categories, complete with explainability attributions, safety guards, emergency red-flag triggers, and downloadable clinical PDF reports.
+[![CI/CD & Security](https://github.com/Manojkumar1121/multi_disease_detection/actions/workflows/ci.yml/badge.svg)](https://github.com/Manojkumar1121/multi_disease_detection/actions/workflows/ci.yml)
+![Python 3.13](https://img.shields.io/badge/python-3.13-blue.svg)
+![scikit-learn 1.9.1](https://img.shields.io/badge/scikit--learn-1.9.1-orange.svg)
+![Coverage >=80%](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+
+An intelligent, production-hardened multi-disease risk assessment platform combining a **Streamlit UI**, an authenticated **FastAPI inference API**, **PostgreSQL** (with SQLite local test fallback), **MLflow** experiment tracking, **Prometheus + Grafana** observability, **Kubernetes** manifests, and **Terraform** IaC. It evaluates 24 binary symptom indicators across 10 disease categories using a calibrated soft-voting ensemble with clinical safety guards and red-flag rules.
 
 ---
 
 ## 🌟 Key Features
 
-- **Tri-Model Calibrated Soft Voting Ensemble:** Combines Logistic Regression, Random Forest, and Support Vector Classifier (SVC) wrapped in 5-fold Platt (`sigmoid`) probability calibration (`CalibratedClassifierCV`) with soft-voting probability averaging.
-- **Explainable Predictions:**
-  - **Leave-One-Symptom-Out (LOSO) Attribution:** Dynamically identifies and ranks which specific symptoms drove the top prediction based on marginal probability drops.
-  - **Differential Candidate Visualizations:** Real-time horizontal bar charts (Altair) displaying the top 3 disease candidates with confidence levels.
-- **Clinical Safety Guards:**
-  - **Weak-Input Guard:** Halts predictions and displays a safe guidance message ("Not enough information") if fewer than 2 symptoms are reported or ensemble confidence falls below 40%.
-  - **Emergency Red-Flag Rules:** Hardcoded critical symptom rules (e.g., chest pain with shortness of breath or diaphoresis) trigger prominent emergency medical alerts regardless of model confidence.
-- **Robust Authentication & Storage:**
-  - Parameterized SQLite backend (`data/app.db`) isolating assessments per authenticated user.
-  - Salted `bcrypt` password hashing with minimum length enforcement (>= 8 characters) and SQLite-backed login rate limiting (5 failed attempts -> 300s lockout).
-  - Secure CSV export via direct browser download with sanitized filenames and no server-side file pollution.
-- **MLOps Tracking & Quality Gate:**
-  - Inference-only Streamlit app loading pre-built model artifacts from `models/`.
-  - Local MLflow experiment tracking (`sqlite:///mlflow.db`) logging parameters, calibration metrics, version tags, and model artifacts.
-  - Automated quality gate failing the training pipeline if ensemble hold-out macro F1 drops below `0.90`.
-- **Actionable Precautions & PDF Export:**
-  - Standardized general safety guidance and "When to Seek Care" triggers for all 10 diseases.
-  - Downloadable comprehensive clinical PDF summary report (`fpdf2`).
-- **Interactive History Analytics:**
-  - In-app longitudinal analytics illustrating most frequent predictions and reported symptoms.
+- **Tri-Model Calibrated Soft-Voting Ensemble (`model.py`):** Combines Logistic Regression, Random Forest, and SVC wrapped in 5-fold Platt (`sigmoid`) calibration (`CalibratedClassifierCV`), evaluated with multiclass Brier Score, Log Loss, and 10-bin ECE.
+- **Clinical Safety Guards (`explain.py`, `precautions.py`):**
+  - **Weak-Input Guard:** Returns `"Not enough information"` if fewer than 2 symptoms are selected or ensemble confidence falls below `40%`.
+  - **Emergency Red-Flag Rules:** 8 deterministic cardiac/respiratory rules surface emergency warnings regardless of model confidence.
+  - **LOSO Explainability & Precautions:** Leave-One-Symptom-Out attribution plus standardized safety guidance and downloadable sanitized PDF reports (`report.py`).
+- **Dual-Backend Auth & Rate Limiting (`auth.py`):**
+  - Parameterized **PostgreSQL** (`DATABASE_URL`) for multi-replica Kubernetes/Compose deployments, with automatic **SQLite** (`data/app.db`) fallback for isolated local tests.
+  - Salted `bcrypt` password hashing (>= 8 characters) and DB-backed login lockout (`5` failed tries -> `300s` cooldown).
+- **Authenticated REST API & Observability (`api.py`, `monitoring/`):**
+  - FastAPI endpoints: `GET /health`, `GET /ready`, `GET /metrics`, and Bearer-authenticated `POST /predict` sharing the exact same inference, red-flag, weak-input, and precautions logic as the UI.
+  - Structured zero-PII JSON logs and Prometheus metrics (`predict_requests_total`, `predict_latency_seconds`, `predict_confidence`, `predict_disease_total`, `predict_low_confidence_total`, `feature_drift_score`) wired to an auto-provisioned Grafana dashboard and 4 alert rules.
+- **Cloud-Native Deployment & Security (`k8s/`, `terraform/`, `.github/workflows/ci.yml`):**
+  - Multi-stage non-root (`UID 1001`) slim containers for both UI (`Dockerfile`) and API (`Dockerfile.api`).
+  - Kubernetes manifests (`Deployment`, `Service`, sticky-session `Ingress`, `ConfigMap`, `Secret` template, readiness/liveness probes, resource limits, `HorizontalPodAutoscaler`) validated in a `kind` cluster in CI.
+  - Low-cost AWS Lightsail Terraform configuration (`terraform/`, never auto-applied).
 
 ---
 
 ## 🏛️ System Architecture
 
 ```mermaid
-flowchart TD
-    User["User / Clinician"] --> Auth["Authentication (auth.py / bcrypt)"]
-    Auth --> App["Streamlit UI (app.py)"]
-    
-    subgraph Pipeline ["Inference & Safety Pipeline"]
-        App --> Guard["Safety Guards (explain.py)"]
-        Guard -->|"Check Red Flags"| RedFlag["Emergency Alerts"]
-        Guard -->|"Weak Input Check"| WeakGuard["Not Enough Information"]
-        
-        App --> Ensemble["Soft-Voting Ensemble (model.py)"]
-        Ensemble --> LR["Logistic Regression"]
-        Ensemble --> RF["Random Forest"]
-        Ensemble --> SVC["Support Vector Classifier"]
-        
-        Ensemble --> LOSO["LOSO Symptom Attribution (explain.py)"]
-        Ensemble --> Precautions["Precautions & Guidance (precautions.py)"]
+flowchart LR
+    User["User / API Client"] -->|HTTPS / Sticky Cookie| Ingress["NGINX Ingress (k8s/ingress.yaml)"]
+    Ingress -->|"/"| UI["Streamlit UI x2..6 (app.py)"]
+    Ingress -->|"/api/*"| API["FastAPI Service x2..6 (api.py)"]
+
+    subgraph SharedCore ["Shared Inference & Safety Core"]
+        UI & API --> Guards["Red-Flag & Weak-Input Guards (explain.py)"]
+        UI & API --> Ensemble["Calibrated LR + RF + SVC (model.py)"]
+        UI & API --> Precautions["Care Guidance (precautions.py)"]
     end
-    
-    Pipeline --> PDF["PDF Report Generator (report.py)"]
-    Pipeline --> DB[("SQLite Database (data/app.db)")]
-    DB --> Analytics["History Analytics (Altair)"]
+
+    UI & API -->|"DATABASE_URL (Parameterized SQL)"| DB[("PostgreSQL 16 (or SQLite local)")]
+    API -->|"/metrics (Zero PII)"| Prom["Prometheus"]
+    Prom --> Graf["Grafana Dashboard & 4 Alerts"]
+    Train["train.py (CI / Docker Build)"] -->|"Macro F1 >= 0.90 Gate"| Models["models/models.joblib"]
+    Train --> MLflow[("MLflow Registry (mlflow.db)")]
 ```
 
 ---
 
-## 🔬 Dataset Hygiene & Rigorous Evaluation
+## ⚡ One-Command Setup
 
-The bundled dataset (`pro_disease_dataset.csv`) underwent rigorous cleaning to eliminate synthetic data artifacts:
-- **Exact Duplicates Removed:** 520 rows (26.0%) dropped.
-- **Conflicting Patterns Removed:** 25 symptom patterns mapped to multiple distinct diseases (51 rows) detected and removed.
-- **Data Leakage Prevention:** Asserted 0% feature overlap between training (80%) and hold-out test (20%) partitions.
+### Option 1: Full Docker Compose Stack (UI + API + PostgreSQL + Prometheus + Grafana)
+```bash
+cp .env.example .env && docker compose up --build
+```
+- **Streamlit UI:** `http://localhost:8501` (`/_stcore/health`)
+- **FastAPI Service:** `http://localhost:8000` (`GET /health`, `GET /ready`, `GET /metrics`, `POST /predict`)
+- **Prometheus:** `http://localhost:9090`
+- **Grafana:** `http://localhost:3000` (auto-provisioned dashboard `Multi-Disease Detection API` & alerts)
 
-For complete details on the synthetic data characteristics and external validation scripts, refer to [`DATASET.md`](DATASET.md).
+### Option 2: Kubernetes Deployment (`k8s/`)
+```bash
+kubectl apply -f k8s/namespace.yaml && kubectl -n multi-disease create secret generic app-secrets --from-literal=POSTGRES_USER=appuser --from-literal=POSTGRES_PASSWORD='<strong-password>' --from-literal=DATABASE_URL='postgresql://appuser:<strong-password>@postgres:5432/multi_disease' --from-literal=API_KEY='<strong-api-key>' && kubectl apply -k k8s/
+```
+
+### Option 3: Local Python Development (Python 3.13, SQLite)
+```bash
+pip install -r requirements-dev.txt && python train.py --force && streamlit run app.py
+```
+Run the API alongside the UI:
+```bash
+export API_KEY="your-secret-token"
+uvicorn api:app --host 0.0.0.0 --port 8000
+```
 
 ---
 
 ## 📊 Measured Model Performance
 
-Real measured numbers extracted from `models/metrics.json` on the cleaned dataset (N=1,429; calibrated with `CalibratedClassifierCV(method="sigmoid", cv=5)`):
+Real measured numbers from `models/metrics.json` on the cleaned dataset (`N=1,429`; `1,143` train / `286` hold-out test; `CalibratedClassifierCV(method="sigmoid", cv=5)`):
 
 | Model | Hold-out Accuracy | Hold-out Macro F1 | Brier Score | Log Loss | ECE | 5-Fold CV Accuracy (Mean ± Std) | 5-Fold CV Macro F1 (Mean ± Std) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -79,119 +92,51 @@ Real measured numbers extracted from `models/metrics.json` on the cleaned datase
 | **SVC** | 0.9650 (96.5%) | 0.9660 | 0.1573 | 0.4733 | 0.2231 | 0.9484 ± 0.0075 | 0.9484 ± 0.0073 |
 | **Ensemble (Soft-Voting)** | **0.9615 (96.2%)** | **0.9627** | **0.1139** | **0.3482** | **0.1657** | **0.9510 ± 0.0063** | **0.9511 ± 0.0061** |
 
-*Evaluation methodology: 5-Fold Stratified Cross-Validation on training split (`N=1,143`), evaluated on an independent 20% stratified hold-out test set (`N=286`) with zero feature leakage. Multiclass Brier Score, Log Loss, and 10-bin Expected Calibration Error (ECE) measure probability calibration (lower is better).*
+*Dataset details: [`DATASET.md`](DATASET.md).*
 
 ---
 
-## 🚀 Setup & Installation
+## 📚 Operations, Security & Viva Documentation (`docs/`)
 
-### 1. Clone the Repository
-```bash
-git clone https://github.com/Manojkumar1121/multi_disease_detection.git
-cd multi_disease_detection
-```
-
-### 2. Install Dependencies (Python 3.13)
-```bash
-pip install -r requirements.txt
-# For running tests / development:
-pip install -r requirements-dev.txt
-```
-
-### 3. Build Models & Run Application
-Model binaries are not committed to git; build them locally first (also enforced in CI and Docker):
-```bash
-python train.py --force
-streamlit run app.py
-```
-
-### 4. Docker & Docker Compose (Recommended)
-Run the full stack (Streamlit UI, FastAPI inference API, Prometheus, and Grafana) from a fresh clone using multi-stage non-root containers:
-```bash
-# Customize environment variables (set API_KEY and GRAFANA_ADMIN_PASSWORD)
-cp .env.example .env
-
-docker compose up --build
-```
-Services exposed:
-- **Streamlit UI:** `http://localhost:8501` (`/_stcore/health`)
-- **FastAPI Service:** `http://localhost:8000` (`GET /health`, `GET /ready`, `GET /metrics`, authenticated `POST /predict`)
-- **Prometheus:** `http://localhost:9090` (scrapes `/metrics` every 15s)
-- **Grafana:** `http://localhost:3000` (auto-provisioned Prometheus datasource, dashboard `Multi-Disease Detection API`, and 4 alert rules for high error rate, P95 latency > 2s, low-confidence spike, and input drift)
-
-### 5. REST API & Observability (`api.py`)
-Run the FastAPI service standalone with:
-```bash
-export API_KEY="your-secret-token"
-uvicorn api:app --host 0.0.0.0 --port 8000
-```
-Call `/predict` with a Bearer token (shares `explain.py`, `model.py`, and `precautions.py` with the UI; logs structured JSON with zero PII or raw symptoms):
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Authorization: Bearer $API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"symptoms": ["fever", "cough", "fatigue"]}'
-```
+| Document | Contents |
+| :--- | :--- |
+| [`docs/runbook.md`](docs/runbook.md) | Startup, health/readiness verification, zero-PII log inspection, alert triage, PostgreSQL backup/restore |
+| [`docs/rollback.md`](docs/rollback.md) | Immutable GHCR SHA rollback, `kubectl rollout undo`, and atomic MLflow model rollback |
+| [`docs/security.md`](docs/security.md) | Threat controls: XSS escaping, PDF sanitization, bcrypt + rate limit, Bearer auth, non-root K8s, CI scanners |
+| [`docs/model_card.md`](docs/model_card.md) | Intended use, dataset hygiene, calibration metrics, quality gate, safety guards, limitations |
+| [`docs/demo_script.md`](docs/demo_script.md) | Timed 5-minute live presentation script covering UI, API, Grafana, CI/CD, and Kubernetes |
+| [`docs/viva_qa.md`](docs/viva_qa.md) | Likely DevOps/MLOps viva questions with codebase-grounded answers |
+| [`docs/rubric_mapping.md`](docs/rubric_mapping.md) | Full requirement-to-file mapping table and explicit list of unverified local items |
+| [`terraform/README.md`](terraform/README.md) | Low-cost AWS Lightsail IaC validation instructions (kept unapplied pending approval) |
 
 ---
 
-## 🔐 CI/CD, Security Scanning & Rollback
+## 📸 Screenshots (Capture Spots for Submission)
 
-### Automated Pipeline (`.github/workflows/ci.yml`)
-1. **Lint, Quality Gate & Tests (`lint-and-test`):** Runs `ruff check .`, builds models via `python train.py --force` (enforcing `MIN_ENSEMBLE_MACRO_F1 >= 0.90`), and runs `pytest --cov=. --cov-fail-under=80`.
-2. **Security & Secret Scans (`security-scans`):** Runs `pip-audit -r requirements.txt`, `bandit -c pyproject.toml -r .`, and `gitleaks`.
-3. **Container Build, Trivy & Smoke Test (`build-and-scan`):** Builds the multi-stage Docker image, scans it with Trivy (`CRITICAL,HIGH`), and verifies `http://127.0.0.1:8501/_stcore/health`.
-4. **Publish & Deploy (`publish-and-deploy` on `main`):** Pushes `ghcr.io/<owner>/<repo>:<git-sha>` and `:latest` to GitHub Container Registry only after all checks pass, then pulls and smoke-tests the published SHA image.
+> [!NOTE]
+> Replace each placeholder below with a real screenshot captured from your running Docker Compose / browser session before final submission (never invent metrics or screenshots).
 
-### Local Pre-Commit Hooks & Dependabot
-- `.pre-commit-config.yaml` runs `ruff`, `bandit`, `gitleaks`, and YAML/large-file/private-key checks before commits (`pre-commit install`).
-- `.github/dependabot.yml` checks `pip`, `docker`, and `github-actions` weekly for updates.
-
-### Rollback Procedure
-Because every release to `main` is immutably tagged in GHCR with its full commit SHA (`ghcr.io/<owner>/<repo>:<commit-sha>`), rolling back never relies on mutable `:latest` tags:
-1. Identify the last known-good commit SHA from GitHub Actions / GHCR package history.
-2. Pull and deploy that exact SHA image on the target host:
-```bash
-export IMAGE="ghcr.io/<owner>/<repo>:<last-good-sha>"
-docker pull "$IMAGE"
-docker stop disease-app && docker rm disease-app
-docker run -d --name disease-app -p 8501:8501 -v app_data:/app/data "$IMAGE"
-curl -fsS http://127.0.0.1:8501/_stcore/health
-```
-*(Persistent SQLite user/history data remains intact in the `app_data` volume.)*
+1. **Streamlit Login & Assessment Dashboard (`http://localhost:8501`):**
+   `<!-- SCREENSHOT PLACEHOLDER: docs/screenshots/01_streamlit_dashboard.png -->`
+2. **Emergency Red-Flag Alert & LOSO Attribution Chart:**
+   `<!-- SCREENSHOT PLACEHOLDER: docs/screenshots/02_red_flag_and_loso.png -->`
+3. **FastAPI Swagger UI / Authenticated `/predict` Response (`http://localhost:8000/docs`):**
+   `<!-- SCREENSHOT PLACEHOLDER: docs/screenshots/03_fastapi_predict.png -->`
+4. **Grafana `Multi-Disease Detection API` Dashboard & Alerts (`http://localhost:3000`):**
+   `<!-- SCREENSHOT PLACEHOLDER: docs/screenshots/04_grafana_dashboard.png -->`
+5. **GitHub Actions Green Pipeline (Lint, Security Scans, Trivy, `kind` Integration):**
+   `<!-- SCREENSHOT PLACEHOLDER: docs/screenshots/05_github_actions_ci.png -->`
 
 ---
 
-## 🛠️ Model Training & Testing
+## 🛠️ Verification Commands
 
-### Train Models
-To retrain models from scratch and regenerate `models/metrics.json`:
 ```bash
-python train.py --force
+ruff check .
+bandit -c pyproject.toml -r .
+pip-audit -r requirements.txt
+pytest -v --cov=. --cov-report=term-missing --cov-fail-under=80
 ```
-
-### Run Automated PyTest Suite
-Run the full automated test suite verifying data cleaning, leakage prevention, soft-voting probabilities, safety guards, auth round-trips, and precautions:
-```bash
-pytest
-```
-
-### Evaluate On External Dataset
-Evaluate an external CSV dataset:
-```bash
-python evaluate_external.py path/to/dataset.csv
-```
-
----
-
-## 📸 Screenshots
-
-*(Placeholder section for application interface and decision-support views)*
-
-- **Dashboard & Differential View:** `[Add screenshot of prediction dashboard and Altair top 3 candidates]`
-- **LOSO Feature Attribution:** `[Add screenshot of leave-one-symptom-out impact bar chart]`
-- **Emergency Red-Flag Alert:** `[Add screenshot of critical cardiac alert]`
-- **History & Analytics:** `[Add screenshot of assessment history and trends]`
 
 ---
 
@@ -200,13 +145,12 @@ python evaluate_external.py path/to/dataset.csv
 > [!WARNING]
 > **Clinical Decision Support Only — Not a Medical Diagnosis**
 >
-> 1. **Educational & Prototype Use:** This tool is designed strictly as an engineering research demonstrator and educational decision-support prototype. It is **not** an FDA-cleared diagnostic device.
-> 2. **Synthetic Data Context:** As documented in `DATASET.md`, the dataset exhibits synthetic characteristics with near-uniform disease distributions. Real-world epidemiology exhibits disparate prevalence rates and comorbidities.
-> 3. **Clinician In The Loop:** Automated statistical models cannot replace certified clinicians, physical exams, imaging, or laboratory diagnostic bloodwork.
-> 4. **Emergency Care:** If experiencing severe symptoms (acute chest pain, respiratory arrest, loss of consciousness), seek immediate emergency medical care.
+> 1. **Educational & Prototype Use:** Strictly an engineering prototype, **not** an FDA-cleared diagnostic device.
+> 2. **Synthetic Data Context:** Trained on synthetic symptom-disease profiles (`DATASET.md`); real-world prevalence, comorbidities, imaging, and lab results are not modeled.
+> 3. **Emergency Care:** Always seek immediate clinical care for chest pain, severe shortness of breath, or collapse.
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see [LICENSE](LICENSE).

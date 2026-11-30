@@ -92,3 +92,43 @@ def test_pdf_report_non_latin_patient_names(patient_name):
     assert isinstance(pdf_bytes, bytes)
     assert len(pdf_bytes) > 1500
     assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_pdf_precautions_stay_within_left_margin(monkeypatch):
+    """Regression test: multi_cell bullets must stay at left margin and not clip off the right edge."""
+    import report
+
+    recorded_x = []
+    orig_multi_cell = report.ClinicalReportPDF.multi_cell
+
+    def _spy_multi_cell(self, *args, **kwargs):
+        recorded_x.append((self.get_x(), args[2] if len(args) > 2 else kwargs.get("txt", "")))
+        return orig_multi_cell(self, *args, **kwargs)
+
+    monkeypatch.setattr(report.ClinicalReportPDF, "multi_cell", _spy_multi_cell)
+
+    pdf_bytes = generate_pdf_report(
+        patient_name="Manoj",
+        age=25,
+        symptoms=["blurred_vision", "dizziness", "cough"],
+        top_prediction="Migraine",
+        confidence=0.627,
+        top3=[
+            {"disease": "Migraine", "probability": 0.627},
+            {"disease": "Asthma", "probability": 0.186},
+            {"disease": "Flu", "probability": 0.054},
+        ],
+        contributing_symptoms=[
+            {"symptom": "blurred_vision", "drop": 0.458, "prob_without": 0.169},
+            {"symptom": "dizziness", "drop": 0.221, "prob_without": 0.406},
+            {"symptom": "cough", "drop": -0.114, "prob_without": 0.741},
+        ],
+        precautions_info=get_precautions_for_disease("Migraine"),
+        red_flag_info=(False, []),
+    )
+
+    assert pdf_bytes.startswith(b"%PDF")
+    bullet_x_positions = [x for x, text in recorded_x if str(text).startswith("- ")]
+    assert len(bullet_x_positions) >= 3
+    assert all(x <= 12.5 for x in bullet_x_positions), f"Bullet overflowed right margin: {bullet_x_positions}"
+

@@ -38,8 +38,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root system user and group
-RUN groupadd --system appgroup && useradd --system --gid appgroup --create-home appuser
+# Create non-root system user and group with explicit numeric UID/GID (for K8s runAsNonRoot)
+RUN groupadd --system --gid 1001 appgroup && useradd --system --uid 1001 --gid appgroup --create-home appuser
 
 # Copy virtual environment and pre-trained model artifacts from builder
 COPY --from=builder /opt/venv /opt/venv

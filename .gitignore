@@ -45,3 +45,10 @@ mlruns/
 mlartifacts/
 mlflow.db
 
+# Terraform state & secret var files
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/.terraform.lock.hcl
+

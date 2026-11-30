@@ -41,9 +41,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-# Non-root system user for security
-RUN groupadd --system appgroup \
-    && useradd --system --gid appgroup --no-create-home appuser
+# Non-root system user for security (explicit UID/GID 1001 for K8s runAsNonRoot)
+RUN groupadd --system --gid 1001 appgroup \
+    && useradd --system --uid 1001 --gid appgroup --no-create-home appuser
 
 WORKDIR /app
 

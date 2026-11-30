@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: multi-disease
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - app-deployment.yaml
+  - api-deployment.yaml
+  - services.yaml
+  - ingress.yaml
+  - hpa.yaml
+# Note: secret.example.yaml is intentionally excluded; provision app-secrets via kubectl or a secrets manager.

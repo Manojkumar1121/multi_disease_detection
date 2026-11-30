@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (ignored by git) or pass TF_VAR_* environment variables.
+# NEVER commit real passwords or API keys.
+
+aws_region      = "us-east-1"
+project_name    = "multi-disease"
+environment     = "dev"
+container_power = "micro"
+container_scale = 1
+ui_image        = "ghcr.io/manojkumar1121/multi_disease_detection:<commit-sha>"
+api_image       = "ghcr.io/manojkumar1121/multi_disease_detection-api:<commit-sha>"
+db_name         = "multi_disease"
+db_username     = "appuser"

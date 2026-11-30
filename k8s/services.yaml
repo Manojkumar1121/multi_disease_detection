@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: disease-ui
+  namespace: multi-disease
+  labels:
+    app: disease-ui
+spec:
+  type: ClusterIP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 3600
+  selector:
+    app: disease-ui
+  ports:
+    - name: http
+      port: 8501
+      targetPort: 8501
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: disease-api
+  namespace: multi-disease
+  labels:
+    app: disease-api
+spec:
+  type: ClusterIP
+  selector:
+    app: disease-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
