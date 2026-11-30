@@ -3,22 +3,23 @@ Unit tests for Section 3: SQLite authentication, bcrypt password hashing,
 username normalization, password policy, and per-user assessment storage.
 """
 
-import os
 import json
+
 import pytest
+
 from auth import (
-    init_db,
-    normalize_username,
-    hash_password,
-    check_password,
-    register_user,
+    LOCKOUT_SECONDS,
+    MAX_LOGIN_ATTEMPTS,
     authenticate_user,
     authenticate_user_with_status,
-    is_account_locked,
-    save_assessment,
+    check_password,
     get_user_assessments,
-    MAX_LOGIN_ATTEMPTS,
-    LOCKOUT_SECONDS,
+    hash_password,
+    init_db,
+    is_account_locked,
+    normalize_username,
+    register_user,
+    save_assessment,
 )
 
 

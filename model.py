@@ -2,21 +2,22 @@
 Model definition, training, ensemble soft-voting, and evaluation module.
 """
 
-import os
 import json
+import os
 import warnings
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Any, Dict, List, Tuple
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score, log_loss
+from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import accuracy_score, f1_score, log_loss, classification_report, confusion_matrix
 
 MODELS_DIR = "models"
 MODELS_FILE = os.path.join(MODELS_DIR, "models.joblib")

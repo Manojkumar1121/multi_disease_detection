@@ -117,6 +117,33 @@ The app will be available at `http://localhost:8501`.
 
 ---
 
+## 🔐 CI/CD, Security Scanning & Rollback
+
+### Automated Pipeline (`.github/workflows/ci.yml`)
+1. **Lint, Quality Gate & Tests (`lint-and-test`):** Runs `ruff check .`, builds models via `python train.py --force` (enforcing `MIN_ENSEMBLE_MACRO_F1 >= 0.90`), and runs `pytest --cov=. --cov-fail-under=80`.
+2. **Security & Secret Scans (`security-scans`):** Runs `pip-audit -r requirements.txt`, `bandit -c pyproject.toml -r .`, and `gitleaks`.
+3. **Container Build, Trivy & Smoke Test (`build-and-scan`):** Builds the multi-stage Docker image, scans it with Trivy (`CRITICAL,HIGH`), and verifies `http://127.0.0.1:8501/_stcore/health`.
+4. **Publish & Deploy (`publish-and-deploy` on `main`):** Pushes `ghcr.io/<owner>/<repo>:<git-sha>` and `:latest` to GitHub Container Registry only after all checks pass, then pulls and smoke-tests the published SHA image.
+
+### Local Pre-Commit Hooks & Dependabot
+- `.pre-commit-config.yaml` runs `ruff`, `bandit`, `gitleaks`, and YAML/large-file/private-key checks before commits (`pre-commit install`).
+- `.github/dependabot.yml` checks `pip`, `docker`, and `github-actions` weekly for updates.
+
+### Rollback Procedure
+Because every release to `main` is immutably tagged in GHCR with its full commit SHA (`ghcr.io/<owner>/<repo>:<commit-sha>`), rolling back never relies on mutable `:latest` tags:
+1. Identify the last known-good commit SHA from GitHub Actions / GHCR package history.
+2. Pull and deploy that exact SHA image on the target host:
+```bash
+export IMAGE="ghcr.io/<owner>/<repo>:<last-good-sha>"
+docker pull "$IMAGE"
+docker stop disease-app && docker rm disease-app
+docker run -d --name disease-app -p 8501:8501 -v app_data:/app/data "$IMAGE"
+curl -fsS http://127.0.0.1:8501/_stcore/health
+```
+*(Persistent SQLite user/history data remains intact in the `app_data` volume.)*
+
+---
+
 ## 🛠️ Model Training & Testing
 
 ### Train Models

@@ -5,7 +5,7 @@ guidelines for all 10 diseases in the dataset.
 Strictly general safety guidance; contains no drug names or medication dosages.
 """
 
-from typing import Dict, List, Any
+from typing import Any, Dict
 
 PRECAUTIONS_DATA: Dict[str, Dict[str, Any]] = {
     "Asthma": {

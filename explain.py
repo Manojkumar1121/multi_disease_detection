@@ -4,10 +4,10 @@ Implements leave-one-symptom-out feature attribution, weak-input guards,
 emergency red-flag rules, and Altair visualizations.
 """
 
-from typing import List, Dict, Any, Tuple, Optional
-import numpy as np
-import pandas as pd
+from typing import Any, Dict, List, Tuple
+
 import altair as alt
+import pandas as pd
 
 # Configurable safety guard thresholds
 MIN_SYMPTOMS_THRESHOLD: int = 2

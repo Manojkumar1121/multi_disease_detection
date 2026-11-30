@@ -13,9 +13,9 @@ Generates a downloadable clinical summary report containing:
 import os
 import re
 from datetime import datetime, timezone
-from typing import List, Dict, Any, Tuple, Optional
-from fpdf import FPDF, XPos, YPos
+from typing import Any, Dict, List, Optional, Tuple
 
+from fpdf import FPDF, XPos, YPos
 
 _FONT_CANDIDATES = [
     # Linux (Docker / Ubuntu CI with fonts-dejavu-core)

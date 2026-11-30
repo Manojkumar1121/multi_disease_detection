@@ -12,6 +12,7 @@ Renders the bespoke clinical aesthetic:
 import base64
 import html
 import os
+
 import streamlit as st
 
 

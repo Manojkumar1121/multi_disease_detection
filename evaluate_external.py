@@ -5,13 +5,13 @@ Usage:
     python evaluate_external.py path/to/external_dataset.csv
 """
 
-import sys
 import os
-import json
+import sys
+
 import numpy as np
-import pandas as pd
-from data import load_and_clean_data, get_train_test_split
-from model import get_base_models, SoftVotingEnsemble, evaluate_all, load_artifacts
+
+from data import get_train_test_split, load_and_clean_data
+from model import SoftVotingEnsemble, evaluate_all, get_base_models
 
 
 def evaluate_external_dataset(dataset_path: str):
@@ -20,9 +20,9 @@ def evaluate_external_dataset(dataset_path: str):
         print(f"Error: Dataset file '{dataset_path}' does not exist.")
         sys.exit(1)
 
-    print(f"===========================================================")
+    print("===========================================================")
     print(f"  EXTERNAL DATASET EVALUATION: {dataset_path}")
-    print(f"===========================================================")
+    print("===========================================================")
 
     try:
         df_clean, stats, symptom_cols = load_and_clean_data(dataset_path)
@@ -44,7 +44,7 @@ def evaluate_external_dataset(dataset_path: str):
     print("\n[2] Train/Test Partitioning:")
     print(f"  - Training samples (80%):          {len(X_train)}")
     print(f"  - Hold-out test samples (20%):     {len(X_test)}")
-    print(f"  - Leakage check:                   PASSED (0 test patterns in train)")
+    print("  - Leakage check:                   PASSED (0 test patterns in train)")
 
     classes = np.sort(y_train.unique())
     print(f"  - Target disease classes ({len(classes)}): {list(classes)}")

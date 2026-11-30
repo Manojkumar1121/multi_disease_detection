@@ -3,18 +3,16 @@ Unit tests for Section 2: Explainability, leave-one-symptom-out attribution,
 weak-input guards, and red-flag emergency detection.
 """
 
-import pytest
 import pandas as pd
-from model import load_artifacts
+
 from explain import (
-    MIN_SYMPTOMS_THRESHOLD,
-    MIN_CONFIDENCE_THRESHOLD,
-    check_weak_input,
-    check_red_flags,
-    compute_leave_one_out_importance,
-    build_top3_chart,
     build_importance_chart,
+    build_top3_chart,
+    check_red_flags,
+    check_weak_input,
+    compute_leave_one_out_importance,
 )
+from model import load_artifacts
 
 
 def test_weak_input_guard_zero_and_one_symptoms():

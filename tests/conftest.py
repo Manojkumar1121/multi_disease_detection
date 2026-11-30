@@ -5,8 +5,10 @@ where `models/` has not been generated yet.
 """
 
 import os
+
 import pytest
-from model import MODELS_FILE, METRICS_FILE, HASH_FILE
+
+from model import HASH_FILE, METRICS_FILE, MODELS_FILE
 from train import train_pipeline
 
 

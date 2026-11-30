@@ -1,27 +1,26 @@
 import json
-import streamlit as st
-import pandas as pd
-import numpy as np
+
 import altair as alt
+import pandas as pd
+import streamlit as st
+
 import theme
-from model import load_artifacts
+from auth import (
+    authenticate_user_with_status,
+    get_user_assessments,
+    register_user,
+    save_assessment,
+)
 from explain import (
+    build_importance_chart,
+    build_top3_chart,
     check_red_flags,
     check_weak_input,
     compute_leave_one_out_importance,
-    build_top3_chart,
-    build_importance_chart,
 )
-from auth import (
-    register_user,
-    authenticate_user_with_status,
-    save_assessment,
-    get_user_assessments,
-)
+from model import load_artifacts
 from precautions import get_precautions_for_disease
 from report import generate_pdf_report, sanitize_filename
-
-
 
 # Must be first Streamlit command!
 st.set_page_config(page_title="Disease Management Predictor", page_icon="🩺", layout="wide")
@@ -158,7 +157,7 @@ def dashboard_page():
     )
 
     try:
-        models, ensemble, symptom_cols, classes, metrics = get_app_models()
+        _models, ensemble, symptom_cols, classes, metrics = get_app_models()
     except FileNotFoundError:
         st.error(
             "Pre-trained model artifacts were not found in `models/`. "
@@ -237,7 +236,7 @@ def dashboard_page():
         with col2:
             age = st.number_input("Age", min_value=0, max_value=120, value=25, step=1)
         selected = st.multiselect("Select your symptoms", options=symptom_cols, default=[], placeholder="Choose options")
-        
+
         btn_col, hint_col = st.columns([1, 4])
         with btn_col:
             submitted = st.form_submit_button("✦ Predict")
@@ -456,7 +455,7 @@ if not st.session_state.get("user_id"):
 else:
     # Custom Brand Header & Profile Pill
     theme.render_sidebar_header(username=st.session_state.get("username", "manoj"))
-    
+
     # Custom Styled Sidebar Navigation Menu
     nav_map = {
         "🏠  Dashboard": "Dashboard",
@@ -479,4 +478,4 @@ else:
         if selected_tab in pages:
             pages[selected_tab]()
 
-        
+

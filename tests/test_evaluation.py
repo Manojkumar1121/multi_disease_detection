@@ -3,9 +3,10 @@ Unit tests for Section 1: Data cleaning, train/test split, soft-voting ensemble,
 and model evaluation metrics.
 """
 
-import os
-import json
 import ast
+import json
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,16 +16,16 @@ from data import (
     DEFAULT_DATASET_PATH,
     coerce_binary,
     get_dataset_hash,
-    load_and_clean_data,
     get_train_test_split,
+    load_and_clean_data,
 )
 from model import (
-    get_base_models,
-    SoftVotingEnsemble,
-    load_artifacts,
-    MODELS_FILE,
-    METRICS_FILE,
     HASH_FILE,
+    METRICS_FILE,
+    MODELS_FILE,
+    SoftVotingEnsemble,
+    get_base_models,
+    load_artifacts,
 )
 from train import check_quality_gate, train_pipeline
 

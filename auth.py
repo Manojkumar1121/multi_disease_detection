@@ -7,7 +7,8 @@ and parameterized SQL queries.
 import os
 import sqlite3
 import time
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
 import bcrypt
 
 DB_DIR = "data"

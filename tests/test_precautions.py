@@ -5,7 +5,7 @@ general safety advice only (no drug names or dosages), and PDF generation.
 """
 
 import pytest
-import pandas as pd
+
 from data import DEFAULT_DATASET_PATH, load_and_clean_data
 from precautions import PRECAUTIONS_DATA, get_precautions_for_disease
 from report import generate_pdf_report, sanitize_filename

@@ -34,6 +34,8 @@ data/*.db
 *.db
 prediction_history.csv
 .pytest_cache/
+.coverage
+coverage.xml
 
 # Built model artifacts & MLflow tracking (built in CI / Docker / train.py)
 models/*.joblib

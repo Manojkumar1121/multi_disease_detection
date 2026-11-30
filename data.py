@@ -6,8 +6,8 @@ and train/test splitting with data leakage assertions.
 
 import hashlib
 import logging
-from typing import Tuple, List, Dict, Any, Union
-import numpy as np
+from typing import Any, Dict, List, Tuple, Union
+
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
@@ -143,6 +143,9 @@ def get_train_test_split(
     train_patterns = set(X_train.apply(tuple, axis=1))
     test_patterns = set(X_test.apply(tuple, axis=1))
     leakage = train_patterns.intersection(test_patterns)
-    assert len(leakage) == 0, f"Data leakage assertion failed! Found {len(leakage)} overlapping feature rows between train and test."
+    if leakage:
+        raise AssertionError(
+            f"Data leakage assertion failed! Found {len(leakage)} overlapping feature rows between train and test."
+        )
 
     return X_train, X_test, y_train, y_test
