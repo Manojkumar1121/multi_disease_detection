@@ -118,6 +118,39 @@ jobs:
           docker rm -f smoke-test
           exit 1
 
+      - name: Build API container image (Dockerfile.api)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.api
+          push: false
+          load: true
+          tags: ${{ env.IMAGE }}-api:${{ github.sha }}
+
+      - name: Trivy API container vulnerability scan
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.IMAGE }}-api:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+
+      - name: Smoke test API container /health, /ready & /metrics endpoints
+        run: |
+          docker run -d --name api-smoke -e API_KEY=ci-smoke-key -p 8000:8000 "${{ env.IMAGE }}-api:${{ github.sha }}"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health && curl -fsS http://127.0.0.1:8000/ready; then
+              echo "API smoke test passed!"
+              docker rm -f api-smoke
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs api-smoke
+          docker rm -f api-smoke
+          exit 1
+
   publish-and-deploy:
     name: Push SHA Image to GHCR & Verify Deployment
     runs-on: ubuntu-latest

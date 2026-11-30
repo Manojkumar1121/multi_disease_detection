@@ -1,0 +1,67 @@
+# ============================================================
+# Dockerfile.api  — Multi-stage build for the FastAPI service
+# ============================================================
+#
+# Stage 1 (builder): installs Python deps and builds calibrated models.
+# Stage 2 (runtime): slim image, non-root user, copies venv + models.
+
+ARG PYTHON_VERSION=3.13
+
+# ------------------------------------------------------------------
+# Stage 1 — builder
+# ------------------------------------------------------------------
+FROM python:${PYTHON_VERSION}-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY requirements.txt ./
+RUN pip install --upgrade pip \
+    && pip install -r requirements.txt
+
+COPY data.py model.py train.py pro_disease_dataset.csv ./
+RUN python train.py --force
+
+# ------------------------------------------------------------------
+# Stage 2 — runtime
+# ------------------------------------------------------------------
+FROM python:${PYTHON_VERSION}-slim AS runtime
+
+LABEL org.opencontainers.image.title="Multi-Disease Detection API" \
+      org.opencontainers.image.description="FastAPI inference service for 10-disease classifier" \
+      org.opencontainers.image.source="https://github.com/Manojkumar1121/multi_disease_detection"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+# Non-root system user for security
+RUN groupadd --system appgroup \
+    && useradd --system --gid appgroup --no-create-home appuser
+
+WORKDIR /app
+
+# Copy venv and trained model artifacts from builder
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /build/models /app/models
+
+# Copy only the inference source files
+COPY api.py model.py explain.py precautions.py data.py ./
+
+RUN chown -R appuser:appgroup /app
+
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" || exit 1
+
+# Single worker keeps in-process Prometheus metrics consistent and avoids duplicate model RAM
+CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]

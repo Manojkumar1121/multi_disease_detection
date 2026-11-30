@@ -18,17 +18,23 @@ MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300
 
 
-def get_connection(db_path: str = DB_PATH) -> sqlite3.Connection:
+def _resolve_db_path(db_path: Optional[str]) -> str:
+    """Resolve explicit db_path or fall back to module-level DB_PATH at call time."""
+    return DB_PATH if db_path is None else db_path
+
+
+def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     """Create a database connection and ensure directory exists."""
-    db_dir = os.path.dirname(db_path)
+    resolved = _resolve_db_path(db_path)
+    db_dir = os.path.dirname(resolved)
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(resolved)
     conn.row_factory = sqlite3.Row
     return conn
 
 
-def init_db(db_path: str = DB_PATH) -> None:
+def init_db(db_path: Optional[str] = None) -> None:
     """Initialize database tables with parameterized DDL."""
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
@@ -84,7 +90,7 @@ def check_password(password: str, hashed: str) -> bool:
 
 
 def register_user(
-    username: str, password: str, db_path: str = DB_PATH
+    username: str, password: str, db_path: Optional[str] = None
 ) -> Tuple[bool, str]:
     """
     Register a new user:
@@ -126,7 +132,7 @@ def register_user(
 
 def is_account_locked(
     username: str,
-    db_path: str = DB_PATH,
+    db_path: Optional[str] = None,
     now: Optional[float] = None,
 ) -> Tuple[bool, int]:
     """Check if username is currently rate-limited. Returns (is_locked, remaining_seconds)."""
@@ -153,7 +159,7 @@ def is_account_locked(
 def authenticate_user_with_status(
     username: str,
     password: str,
-    db_path: str = DB_PATH,
+    db_path: Optional[str] = None,
     now: Optional[float] = None,
     max_attempts: int = MAX_LOGIN_ATTEMPTS,
     lockout_seconds: int = LOCKOUT_SECONDS,
@@ -235,7 +241,7 @@ def authenticate_user_with_status(
 
 
 def authenticate_user(
-    username: str, password: str, db_path: str = DB_PATH
+    username: str, password: str, db_path: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Authenticate user by normalized username and bcrypt password check,
@@ -256,7 +262,7 @@ def save_assessment(
     top_prediction: str,
     confidence: float,
     top3_json: str,
-    db_path: str = DB_PATH,
+    db_path: Optional[str] = None,
 ) -> int:
     """Save an assessment record for the authenticated user."""
     init_db(db_path)
@@ -283,7 +289,7 @@ def save_assessment(
 
 
 def get_user_assessments(
-    user_id: int, db_path: str = DB_PATH
+    user_id: int, db_path: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """Retrieve all assessment records belonging strictly to user_id."""
     init_db(db_path)

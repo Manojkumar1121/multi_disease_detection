@@ -106,14 +106,32 @@ streamlit run app.py
 ```
 
 ### 4. Docker & Docker Compose (Recommended)
-Run from a fresh clone using the multi-stage container build (runs as non-root `appuser`, builds models at image build time, checks `/_stcore/health`, and persists `app.db` in the `app_data` volume):
+Run the full stack (Streamlit UI, FastAPI inference API, Prometheus, and Grafana) from a fresh clone using multi-stage non-root containers:
 ```bash
-# Optional: customize environment variables from .env.example
+# Customize environment variables (set API_KEY and GRAFANA_ADMIN_PASSWORD)
 cp .env.example .env
 
 docker compose up --build
 ```
-The app will be available at `http://localhost:8501`.
+Services exposed:
+- **Streamlit UI:** `http://localhost:8501` (`/_stcore/health`)
+- **FastAPI Service:** `http://localhost:8000` (`GET /health`, `GET /ready`, `GET /metrics`, authenticated `POST /predict`)
+- **Prometheus:** `http://localhost:9090` (scrapes `/metrics` every 15s)
+- **Grafana:** `http://localhost:3000` (auto-provisioned Prometheus datasource, dashboard `Multi-Disease Detection API`, and 4 alert rules for high error rate, P95 latency > 2s, low-confidence spike, and input drift)
+
+### 5. REST API & Observability (`api.py`)
+Run the FastAPI service standalone with:
+```bash
+export API_KEY="your-secret-token"
+uvicorn api:app --host 0.0.0.0 --port 8000
+```
+Call `/predict` with a Bearer token (shares `explain.py`, `model.py`, and `precautions.py` with the UI; logs structured JSON with zero PII or raw symptoms):
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"symptoms": ["fever", "cough", "fatigue"]}'
+```
 
 ---
 
