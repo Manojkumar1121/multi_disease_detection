@@ -10,6 +10,7 @@ Renders the bespoke clinical aesthetic:
 """
 
 import base64
+import html
 import os
 import streamlit as st
 
@@ -694,7 +695,7 @@ def apply_custom_theme(current_theme="light"):
 
 def render_sidebar_header(username: str = "manoj"):
     """Renders the top branding and logged-in user profile badge in the sidebar."""
-    display_user = username if username else "clinician"
+    display_user = html.escape(str(username) if username else "clinician")
     st.sidebar.markdown(
         f"""
         <div class="sidebar-brand-container">
@@ -739,14 +740,16 @@ def render_header(
     """
     Renders top title bar and clinical stethoscope graphic.
     """
+    safe_title = html.escape(str(title))
+    safe_subtitle = html.escape(str(subtitle))
     st.markdown(
         f"""
         <div class="top-header-wrapper">
             <div class="top-header-left">
                 <div class="top-header-accent-bar"></div>
                 <div class="top-header-text">
-                    <h1>{title}</h1>
-                    <p>{subtitle}</p>
+                    <h1>{safe_title}</h1>
+                    <p>{safe_subtitle}</p>
                 </div>
             </div>
             <div class="top-header-right-art">
@@ -828,6 +831,8 @@ def render_hero_banner(
     """
     Renders the rich emerald hero banner with glowing stethoscope and AI circuit chip.
     """
+    safe_title = html.escape(str(title))
+    safe_subtitle = html.escape(str(subtitle))
     st.markdown(
         f"""
         <div class="hero-banner-card">
@@ -840,8 +845,8 @@ def render_hero_banner(
                     </svg>
                 </div>
                 <div class="hero-banner-text">
-                    <h2>{title}</h2>
-                    <p>{subtitle}</p>
+                    <h2>{safe_title}</h2>
+                    <p>{safe_subtitle}</p>
                 </div>
             </div>
             <div class="hero-ai-chip">
@@ -871,14 +876,17 @@ def render_hero_banner(
 
 def render_banner(title: str, subtitle: str, icon: str = "🩺"):
     """Compatibility wrapper for other pages (Detection History, Settings)."""
+    safe_title = html.escape(str(title))
+    safe_subtitle = html.escape(str(subtitle))
+    safe_icon = html.escape(str(icon))
     st.markdown(
         f"""
         <div class="hero-banner-card" style="margin-bottom: 22px;">
             <div class="hero-banner-left">
-                <div style="font-size: 2.2rem; margin-right: 6px;">{icon}</div>
+                <div style="font-size: 2.2rem; margin-right: 6px;">{safe_icon}</div>
                 <div class="hero-banner-text">
-                    <h2>{title}</h2>
-                    <p>{subtitle}</p>
+                    <h2>{safe_title}</h2>
+                    <p>{safe_subtitle}</p>
                 </div>
             </div>
         </div>
@@ -1578,16 +1586,17 @@ def render_auth_brand_badge():
 
 def render_auth_card_header(title: str = "Login to Health Portal"):
     """Renders the padlock icon and title header for the auth card."""
-    html = (
+    safe_title = html.escape(str(title))
+    html_markup = (
         '<div class="auth-card-header">'
         '<svg aria-hidden="true" viewBox="0 0 24 24" class="auth-card-lock-icon" fill="none" stroke="#14233B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
         '<rect x="4" y="11" width="16" height="10" rx="2" fill="#14233B"></rect>'
         '<path d="M8 11V7a4 4 0 0 1 8 0v4"></path>'
         '</svg>'
-        f'<h1 class="auth-card-title">{title}</h1>'
+        f'<h1 class="auth-card-title">{safe_title}</h1>'
         '</div>'
     )
-    st.markdown(html, unsafe_allow_html=True)
+    st.markdown(html_markup, unsafe_allow_html=True)
 
 
 def render_auth_hero_panel():

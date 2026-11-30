@@ -6,13 +6,15 @@ and parameterized SQL queries.
 
 import os
 import sqlite3
-import json
+import time
 from typing import Optional, Dict, Any, List, Tuple
 import bcrypt
 
 DB_DIR = "data"
 DB_PATH = os.path.join(DB_DIR, "app.db")
 MIN_PASSWORD_LENGTH = 8
+MAX_LOGIN_ATTEMPTS = 5
+LOCKOUT_SECONDS = 300
 
 
 def get_connection(db_path: str = DB_PATH) -> sqlite3.Connection:
@@ -49,6 +51,13 @@ def init_db(db_path: str = DB_PATH) -> None:
                 top3_json TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users (id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                username TEXT PRIMARY KEY,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until REAL DEFAULT NULL
             )
         """)
         conn.commit()
@@ -114,31 +123,128 @@ def register_user(
         return False, f"Registration error: {e}"
 
 
-def authenticate_user(
-    username: str, password: str, db_path: str = DB_PATH
-) -> Optional[Dict[str, Any]]:
-    """
-    Authenticate user by normalized username and bcrypt password check.
-
-    Returns:
-        User dict {"id": int, "username": str} or None.
-    """
+def is_account_locked(
+    username: str,
+    db_path: str = DB_PATH,
+    now: Optional[float] = None,
+) -> Tuple[bool, int]:
+    """Check if username is currently rate-limited. Returns (is_locked, remaining_seconds)."""
     clean_user = normalize_username(username)
-    if not clean_user or not password:
-        return None
+    if not clean_user:
+        return False, 0
 
+    current_time = time.time() if now is None else now
     init_db(db_path)
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            "SELECT locked_until FROM login_attempts WHERE username = ?",
             (clean_user,),
         )
         row = cursor.fetchone()
-        if row and check_password(password, row["password_hash"]):
-            return {"id": row["id"], "username": row["username"]}
+        if row and row["locked_until"] is not None:
+            remaining = int(row["locked_until"] - current_time)
+            if remaining > 0:
+                return True, remaining
+    return False, 0
 
-    return None
+
+def authenticate_user_with_status(
+    username: str,
+    password: str,
+    db_path: str = DB_PATH,
+    now: Optional[float] = None,
+    max_attempts: int = MAX_LOGIN_ATTEMPTS,
+    lockout_seconds: int = LOCKOUT_SECONDS,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """
+    Authenticate user with SQLite-backed rate limiting.
+
+    Returns:
+        (user_dict_or_None, status_message)
+    """
+    clean_user = normalize_username(username)
+    if not clean_user or not password:
+        return None, "Invalid username or password."
+
+    current_time = time.time() if now is None else now
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT failed_attempts, locked_until FROM login_attempts WHERE username = ?",
+            (clean_user,),
+        )
+        attempt_row = cursor.fetchone()
+
+        if attempt_row and attempt_row["locked_until"] is not None:
+            if attempt_row["locked_until"] > current_time:
+                remaining = max(1, int(attempt_row["locked_until"] - current_time))
+                return (
+                    None,
+                    f"Too many failed login attempts. Please try again in {remaining} seconds.",
+                )
+            # Lockout expired: reset attempt counter
+            cursor.execute(
+                "UPDATE login_attempts SET failed_attempts = 0, locked_until = NULL WHERE username = ?",
+                (clean_user,),
+            )
+            conn.commit()
+            failed_attempts = 0
+        else:
+            failed_attempts = int(attempt_row["failed_attempts"]) if attempt_row else 0
+
+        cursor.execute(
+            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            (clean_user,),
+        )
+        user_row = cursor.fetchone()
+        if user_row and check_password(password, user_row["password_hash"]):
+            cursor.execute(
+                "DELETE FROM login_attempts WHERE username = ?",
+                (clean_user,),
+            )
+            conn.commit()
+            return {"id": user_row["id"], "username": user_row["username"]}, "Login successful!"
+
+        new_attempts = failed_attempts + 1
+        locked_until = (
+            current_time + lockout_seconds if new_attempts >= max_attempts else None
+        )
+        cursor.execute(
+            """
+            INSERT INTO login_attempts (username, failed_attempts, locked_until)
+            VALUES (?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                failed_attempts = excluded.failed_attempts,
+                locked_until = excluded.locked_until
+            """,
+            (clean_user, new_attempts, locked_until),
+        )
+        conn.commit()
+
+        if locked_until is not None:
+            return (
+                None,
+                f"Too many failed login attempts. Account locked for {lockout_seconds} seconds.",
+            )
+
+    return None, "Invalid username or password."
+
+
+def authenticate_user(
+    username: str, password: str, db_path: str = DB_PATH
+) -> Optional[Dict[str, Any]]:
+    """
+    Authenticate user by normalized username and bcrypt password check,
+    enforcing rate limiting.
+
+    Returns:
+        User dict {"id": int, "username": str} or None.
+    """
+    user, _ = authenticate_user_with_status(username, password, db_path=db_path)
+    return user
 
 
 def save_assessment(
@@ -172,7 +278,7 @@ def save_assessment(
             ),
         )
         conn.commit()
-        return cursor.lastrowid
+        return cursor.lastrowid # type: ignore
 
 
 def get_user_assessments(
@@ -193,3 +299,4 @@ def get_user_assessments(
         )
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
+

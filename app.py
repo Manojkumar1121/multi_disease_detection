@@ -4,8 +4,7 @@ import pandas as pd
 import numpy as np
 import altair as alt
 import theme
-from data import DEFAULT_DATASET_PATH
-from train import train_pipeline
+from model import load_artifacts
 from explain import (
     check_red_flags,
     check_weak_input,
@@ -15,12 +14,12 @@ from explain import (
 )
 from auth import (
     register_user,
-    authenticate_user,
+    authenticate_user_with_status,
     save_assessment,
     get_user_assessments,
 )
 from precautions import get_precautions_for_disease
-from report import generate_pdf_report
+from report import generate_pdf_report, sanitize_filename
 
 
 
@@ -111,14 +110,10 @@ def login_page():
             st.markdown('<div class="auth-field-label">Password</div>', unsafe_allow_html=True)
             password = st.text_input("Password", type="password", placeholder="••••••••", label_visibility="collapsed")
 
-            col_sub, col_forgot = st.columns([1.5, 1], gap="small", vertical_alignment="center")
-            with col_sub:
-                submit = st.form_submit_button("Login", use_container_width=True)
-            with col_forgot:
-                st.markdown('<div class="auth-forgot-link-wrap"><a href="#forgot" class="auth-forgot-link">Forgot password?</a></div>', unsafe_allow_html=True)
+            submit = st.form_submit_button("Login", use_container_width=True)
 
             if submit:
-                user = authenticate_user(username, password)
+                user, auth_msg = authenticate_user_with_status(username, password)
                 if user is not None:
                     st.session_state["user_id"] = user["id"]
                     st.session_state["username"] = user["username"]
@@ -126,7 +121,7 @@ def login_page():
                     st.success("Login successful!")
                     st.rerun()
                 else:
-                    st.error("Invalid username or password.")
+                    st.error(auth_msg)
 
         # Switcher Card: Don't have an account? [ Create Account ]
         col_lbl, col_btn = st.columns([1.2, 1], gap="small", vertical_alignment="center")
@@ -140,10 +135,10 @@ def login_page():
     with col_right:
         theme.render_auth_hero_panel()
 
-# -------- Cached Model Loader --------
+# -------- Cached Model Loader (Inference-Only) --------
 @st.cache_resource
-def get_app_models(dataset_path: str = DEFAULT_DATASET_PATH):
-    return train_pipeline(dataset_path=dataset_path, force=False)
+def get_app_models():
+    return load_artifacts()
 
 # -------- Dashboard (prediction) page --------
 def dashboard_page():
@@ -159,29 +154,27 @@ def dashboard_page():
     # 3. Rich Emerald Hero Banner with AI Chip
     theme.render_hero_banner(
         "Disease Management Predictor",
-        "Enter patient details, select symptoms, and get an ensemble prediction across multiple ML models.",
+        "Enter patient details, select symptoms, and get a calibrated ensemble prediction across multiple ML models.",
     )
 
-    DEFAULT_PATH = "pro_disease_dataset.csv"
-    uploaded = st.file_uploader("Upload disease dataset (CSV) or use default bundled file", type=["csv"])
-    if uploaded is not None:
-        try:
-            import tempfile
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as tmp:
-                tmp.write(uploaded.getvalue())
-                dataset_path = tmp.name
-        except Exception as e:
-            st.error(f"Could not read uploaded CSV: {e}")
-            st.stop()
-    else:
-        dataset_path = DEFAULT_PATH
-
-    models, ensemble, symptom_cols, classes, metrics = get_app_models(dataset_path)
+    try:
+        models, ensemble, symptom_cols, classes, metrics = get_app_models()
+    except FileNotFoundError:
+        st.error(
+            "Pre-trained model artifacts were not found in `models/`. "
+            "Please run `python train.py --force` before launching the app."
+        )
+        st.stop()
 
     # Metrics expander
     with st.expander("Model Validation & performance metrics"):
         st.markdown("#### Model Performance Summary")
-        st.write("Validation scores on hold-out test set (stratified 20%) and 5-fold cross-validation:")
+        model_version = metrics.get("model_version", "N/A")
+        cal_method = metrics.get("calibration_method", "N/A")
+        st.write(
+            f"Validation scores on hold-out test set (stratified 20%) and 5-fold cross-validation "
+            f"(Version: `{model_version}`, Calibration: `{cal_method}`):"
+        )
         summary_rows = []
         for m_name in ["Logistic Regression", "Random Forest", "SVC", "Ensemble"]:
             m_info = metrics["models"][m_name]
@@ -190,6 +183,9 @@ def dashboard_page():
                 "Model": m_name,
                 "Hold-out Accuracy": f"{m_info['holdout_accuracy']:.3f}",
                 "Hold-out Macro F1": f"{m_info['holdout_macro_f1']:.3f}",
+                "Brier Score": f"{m_info.get('brier_score', 0.0):.4f}",
+                "Log Loss": f"{m_info.get('log_loss', 0.0):.4f}",
+                "ECE": f"{m_info.get('ece', 0.0):.4f}",
                 "5-Fold CV Accuracy": f"{m_info['cv_accuracy_mean']:.3f} ± {m_info['cv_accuracy_std']:.3f}",
                 "5-Fold CV Macro F1": f"{m_info['cv_macro_f1_mean']:.3f} ± {m_info['cv_macro_f1_std']:.3f}",
             })
@@ -347,10 +343,11 @@ def dashboard_page():
             precautions_info=report_precautions,
             red_flag_info=(has_red_flags, red_flag_triggers),
         )
+        safe_patient_slug = sanitize_filename(username, fallback="Patient")
         st.download_button(
             label="📄 Download Assessment Report (PDF)",
             data=pdf_bytes,
-            file_name=f"Clinical_Report_{username if username else 'Patient'}.pdf",
+            file_name=f"Clinical_Report_{safe_patient_slug}.pdf",
             mime="application/pdf",
         )
 
@@ -394,10 +391,11 @@ def history_page():
 
         # Download button (replaces server-side CSV file write)
         csv_bytes = display_df.to_csv(index=False).encode("utf-8")
+        safe_user_slug = sanitize_filename(st.session_state.get("username", "user"), fallback="user")
         st.download_button(
             label="📥 Export History as CSV",
             data=csv_bytes,
-            file_name=f"assessment_history_{st.session_state.get('username', 'user')}.csv",
+            file_name=f"assessment_history_{safe_user_slug}.csv",
             mime="text/csv",
         )
 

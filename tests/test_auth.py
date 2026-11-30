@@ -13,8 +13,12 @@ from auth import (
     check_password,
     register_user,
     authenticate_user,
+    authenticate_user_with_status,
+    is_account_locked,
     save_assessment,
     get_user_assessments,
+    MAX_LOGIN_ATTEMPTS,
+    LOCKOUT_SECONDS,
 )
 
 
@@ -119,3 +123,51 @@ def test_per_user_assessment_isolation(temp_db):
     assert len(records_b) == 1
     assert records_b[0]["patient_name"] == "Patient 02"
     assert records_b[0]["top_prediction"] == "Heart Attack"
+
+
+def test_login_rate_limiting_and_lockout(temp_db):
+    register_user("ratelimit_user", "ValidPass123!", db_path=temp_db)
+    t0 = 1000.0
+
+    # First MAX_LOGIN_ATTEMPTS - 1 failed attempts should not lock
+    for i in range(MAX_LOGIN_ATTEMPTS - 1):
+        user, msg = authenticate_user_with_status(
+            "ratelimit_user", "WrongPass", db_path=temp_db, now=t0 + i
+        )
+        assert user is None
+        assert msg == "Invalid username or password."
+        locked, _ = is_account_locked("ratelimit_user", db_path=temp_db, now=t0 + i)
+        assert locked is False
+
+    # Final allowed failure triggers lockout
+    user, msg = authenticate_user_with_status(
+        "ratelimit_user", "WrongPass", db_path=temp_db, now=t0 + 10
+    )
+    assert user is None
+    assert "locked" in msg.lower()
+
+    locked, remaining = is_account_locked("ratelimit_user", db_path=temp_db, now=t0 + 11)
+    assert locked is True
+    assert remaining > 0
+
+    # Correct password is still rejected during lockout
+    user_during_lock, lock_msg = authenticate_user_with_status(
+        "ratelimit_user", "ValidPass123!", db_path=temp_db, now=t0 + 12
+    )
+    assert user_during_lock is None
+    assert "Too many failed login attempts" in lock_msg
+
+    # After lockout expires, valid password succeeds and clears attempt counter
+    user_after, ok_msg = authenticate_user_with_status(
+        "ratelimit_user",
+        "ValidPass123!",
+        db_path=temp_db,
+        now=t0 + 10 + LOCKOUT_SECONDS + 1,
+    )
+    assert user_after is not None
+    assert user_after["username"] == "ratelimit_user"
+    assert ok_msg == "Login successful!"
+    locked_after, _ = is_account_locked(
+        "ratelimit_user", db_path=temp_db, now=t0 + 10 + LOCKOUT_SECONDS + 2
+    )
+    assert locked_after is False

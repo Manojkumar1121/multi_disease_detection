@@ -5,9 +5,11 @@ and model evaluation metrics.
 
 import os
 import json
+import ast
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.calibration import CalibratedClassifierCV
 
 from data import (
     DEFAULT_DATASET_PATH,
@@ -24,6 +26,7 @@ from model import (
     METRICS_FILE,
     HASH_FILE,
 )
+from train import check_quality_gate, train_pipeline
 
 
 def test_coerce_binary():
@@ -127,12 +130,17 @@ def test_metrics_json_integrity():
 
     assert "models" in metrics
     assert "classes" in metrics
+    assert "calibration_method" in metrics
+    assert "model_version" in metrics
     expected_models = ["Logistic Regression", "Random Forest", "SVC", "Ensemble"]
     for m in expected_models:
         assert m in metrics["models"]
         m_data = metrics["models"][m]
         assert "holdout_accuracy" in m_data
         assert "holdout_macro_f1" in m_data
+        assert "brier_score" in m_data
+        assert "log_loss" in m_data
+        assert "ece" in m_data
         assert "cv_accuracy_mean" in m_data
         assert "cv_accuracy_std" in m_data
         assert "cv_macro_f1_mean" in m_data
@@ -143,3 +151,77 @@ def test_metrics_json_integrity():
         # Sanity check metrics range
         assert 0.8 <= m_data["holdout_accuracy"] <= 1.0
         assert 0.8 <= m_data["cv_accuracy_mean"] <= 1.0
+        assert 0.0 <= m_data["brier_score"] <= 2.0
+        assert m_data["log_loss"] >= 0.0
+        assert 0.0 <= m_data["ece"] <= 1.0
+
+
+def test_calibrated_models_wrapped():
+    calibrated = get_base_models(random_state=42, calibrate=True)
+    for name, est in calibrated.items():
+        assert isinstance(est, CalibratedClassifierCV), f"{name} must be calibrated"
+
+
+def test_quality_gate_passes_and_fails():
+    passing_metrics = {"models": {"Ensemble": {"holdout_macro_f1": 0.95}}}
+    assert check_quality_gate(passing_metrics, min_macro_f1=0.90) == 0.95
+
+    failing_metrics = {"models": {"Ensemble": {"holdout_macro_f1": 0.82}}}
+    with pytest.raises(ValueError, match="Quality gate FAILED"):
+        check_quality_gate(failing_metrics, min_macro_f1=0.90)
+
+
+def test_train_pipeline_mlflow_isolated(tmp_path):
+    iso_models = tmp_path / "models"
+    iso_mlflow_db = tmp_path / "mlflow.db"
+    tracking_uri = f"sqlite:///{iso_mlflow_db.resolve().as_posix()}"
+
+    models, ensemble, symptom_cols, classes, metrics = train_pipeline(
+        dataset_path=DEFAULT_DATASET_PATH,
+        force=True,
+        models_dir=str(iso_models),
+        min_macro_f1=0.90,
+        tracking_uri=tracking_uri,
+    )
+
+    assert (iso_models / "models.joblib").exists()
+    assert (iso_models / "metrics.json").exists()
+    assert (iso_models / "dataset_hash.txt").exists()
+    assert iso_mlflow_db.exists()
+    assert metrics["models"]["Ensemble"]["holdout_macro_f1"] >= 0.90
+    assert len(classes) == 10
+    assert len(symptom_cols) == 24
+
+
+def test_app_is_inference_only_and_preserves_models():
+    # Regression check: app.py must not import train_pipeline or expose CSV upload retraining
+    with open("app.py", "r", encoding="utf-8") as f:
+        app_source = f.read()
+
+    assert "train_pipeline" not in app_source
+    assert "file_uploader" not in app_source
+    tree = ast.parse(app_source)
+    imported_names = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    assert "train_pipeline" not in imported_names
+
+    # Inference must not alter shared models/ artifacts
+    before = {
+        p: (os.path.getmtime(p), get_dataset_hash(p))
+        for p in (MODELS_FILE, METRICS_FILE, HASH_FILE)
+    }
+
+    _, ensemble, symptom_cols, _, _ = load_artifacts()
+    x_sample = pd.DataFrame([[1 if i < 3 else 0 for i in range(len(symptom_cols))]], columns=symptom_cols)
+    result = ensemble.predict_sample(x_sample)
+    assert "final_prediction" in result
+
+    after = {
+        p: (os.path.getmtime(p), get_dataset_hash(p))
+        for p in (MODELS_FILE, METRICS_FILE, HASH_FILE)
+    }
+    assert before == after

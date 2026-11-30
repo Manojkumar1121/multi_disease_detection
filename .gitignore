@@ -34,3 +34,11 @@ data/*.db
 prediction_history.csv
 .pytest_cache/
 
+# Built model artifacts & MLflow tracking (built in CI / Docker / train.py)
+models/*.joblib
+models/metrics.json
+models/dataset_hash.txt
+mlruns/
+mlartifacts/
+mlflow.db
+

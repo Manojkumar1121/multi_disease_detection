@@ -14,30 +14,38 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.svm import SVC
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import accuracy_score, f1_score, classification_report, confusion_matrix
+from sklearn.metrics import accuracy_score, f1_score, log_loss, classification_report, confusion_matrix
 
 MODELS_DIR = "models"
 MODELS_FILE = os.path.join(MODELS_DIR, "models.joblib")
 METRICS_FILE = os.path.join(MODELS_DIR, "metrics.json")
 HASH_FILE = os.path.join(MODELS_DIR, "dataset_hash.txt")
+CALIBRATION_METHOD = "sigmoid"
 
 
 Union_DF_Array = Any
 
-def get_base_models(random_state: int = 42) -> Dict[str, Any]:
-    """Instantiate the 3 base classifiers."""
+
+def get_base_models(
+    random_state: int = 42,
+    calibrate: bool = True,
+    calibration_method: str = CALIBRATION_METHOD,
+    cv: int = 5,
+) -> Dict[str, Any]:
+    """Instantiate the 3 base classifiers, optionally wrapped with probability calibration."""
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=FutureWarning)
         svc_clf = SVC(
-            probability=True,
+            probability=not calibrate,
             kernel="rbf",
             C=1.0,
             gamma="scale",
             random_state=random_state,
         )
 
-    return {
+    estimators = {
         "Logistic Regression": Pipeline([
             ("scaler", StandardScaler(with_mean=False)),
             ("clf", LogisticRegression(max_iter=200, random_state=random_state)),
@@ -50,6 +58,18 @@ def get_base_models(random_state: int = 42) -> Dict[str, Any]:
             ("scaler", StandardScaler(with_mean=False)),
             ("clf", svc_clf),
         ]),
+    }
+
+    if not calibrate:
+        return estimators
+
+    return {
+        name: CalibratedClassifierCV(
+            estimator=est,
+            method=calibration_method,
+            cv=cv,
+        )
+        for name, est in estimators.items()
     }
 
 
@@ -190,6 +210,52 @@ def run_cross_validation(
     return cv_results
 
 
+def compute_calibration_metrics(
+    y_true: pd.Series,
+    y_proba: np.ndarray,
+    classes: List[str],
+    n_bins: int = 10,
+) -> Dict[str, float]:
+    """
+    Compute multiclass probability calibration metrics:
+    - brier_score: multiclass Brier score (mean squared probability error, lower is better)
+    - log_loss: multiclass cross-entropy loss (lower is better)
+    - ece: top-label Expected Calibration Error across n_bins (lower is better)
+    """
+    class_to_idx = {c: idx for idx, c in enumerate(classes)}
+    true_indices = np.array([class_to_idx[str(lbl)] for lbl in y_true], dtype=int)
+    y_onehot = np.zeros((len(true_indices), len(classes)), dtype=float)
+    y_onehot[np.arange(len(true_indices)), true_indices] = 1.0
+
+    brier_score = float(np.mean(np.sum((y_proba - y_onehot) ** 2, axis=1)))
+    logloss = float(log_loss(y_true, y_proba, labels=classes))
+
+    confidences = np.max(y_proba, axis=1)
+    predictions = np.argmax(y_proba, axis=1)
+    accuracies = (predictions == true_indices).astype(float)
+
+    bin_edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n_samples = len(true_indices)
+    for i in range(n_bins):
+        low, high = bin_edges[i], bin_edges[i + 1]
+        if i == 0:
+            mask = (confidences >= low) & (confidences <= high)
+        else:
+            mask = (confidences > low) & (confidences <= high)
+        count = int(np.sum(mask))
+        if count > 0:
+            bin_acc = float(np.mean(accuracies[mask]))
+            bin_conf = float(np.mean(confidences[mask]))
+            ece += (count / n_samples) * abs(bin_acc - bin_conf)
+
+    return {
+        "brier_score": brier_score,
+        "log_loss": logloss,
+        "ece": float(ece),
+    }
+
+
 def evaluate_all(
     models: Dict[str, Any],
     ensemble: SoftVotingEnsemble,
@@ -200,14 +266,15 @@ def evaluate_all(
     classes: np.ndarray,
 ) -> Dict[str, Any]:
     """
-    Compute hold-out accuracy, macro F1, per-disease precision/recall/F1,
-    confusion matrix, and 5-fold CV metrics.
+    Compute hold-out accuracy, macro F1, calibration metrics (Brier, log-loss, ECE),
+    per-disease precision/recall/F1, confusion matrix, and 5-fold CV metrics.
     """
     classes_list = [str(c) for c in classes]
     cv_metrics = run_cross_validation(X_train, y_train, n_splits=5, random_state=42)
 
     eval_results = {
         "classes": classes_list,
+        "calibration_method": CALIBRATION_METHOD,
         "models": {},
     }
 
@@ -215,8 +282,15 @@ def evaluate_all(
 
     for name, model in eval_targets:
         y_pred = model.predict(X_test)
+        y_proba = model.predict_proba(X_test)
+        if hasattr(model, "classes_") and list(model.classes_) != classes_list:
+            m_classes = [str(c) for c in model.classes_]
+            col_indices = [m_classes.index(c) for c in classes_list]
+            y_proba = y_proba[:, col_indices]
+
         acc = float(accuracy_score(y_test, y_pred))
         macro_f1 = float(f1_score(y_test, y_pred, average="macro"))
+        cal_metrics = compute_calibration_metrics(y_test, y_proba, classes_list)
 
         report = classification_report(
             y_test, y_pred, labels=classes_list, output_dict=True, zero_division=0
@@ -236,6 +310,9 @@ def evaluate_all(
         eval_results["models"][name] = {
             "holdout_accuracy": acc,
             "holdout_macro_f1": macro_f1,
+            "brier_score": cal_metrics["brier_score"],
+            "log_loss": cal_metrics["log_loss"],
+            "ece": cal_metrics["ece"],
             "cv_accuracy_mean": cv_metrics[name]["cv_accuracy_mean"],
             "cv_accuracy_std": cv_metrics[name]["cv_accuracy_std"],
             "cv_macro_f1_mean": cv_metrics[name]["cv_macro_f1_mean"],

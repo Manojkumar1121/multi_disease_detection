@@ -121,7 +121,7 @@ def load_and_clean_data(
 
 def get_train_test_split(
     df_clean: pd.DataFrame,
-    symptom_cols: List[str] = None,
+    symptom_cols: List[str] = None, # type: ignore
     test_size: float = 0.2,
     random_state: int = 42,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:

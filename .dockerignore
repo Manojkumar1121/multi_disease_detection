@@ -1,0 +1,15 @@
+.git
+.venv
+.venv-1
+__pycache__
+*.pyc
+.pytest_cache
+data/*.db
+*.db
+models/*.joblib
+models/metrics.json
+models/dataset_hash.txt
+mlruns
+mlartifacts
+mlflow.db
+.DS_Store

@@ -6,7 +6,7 @@ An intelligent, clinically-informed multi-disease risk assessment application bu
 
 ## 🌟 Key Features
 
-- **Tri-Model Soft Voting Ensemble:** Combines Logistic Regression, Random Forest, and Support Vector Classifier (SVC) with calibrated soft-voting probability averaging.
+- **Tri-Model Calibrated Soft Voting Ensemble:** Combines Logistic Regression, Random Forest, and Support Vector Classifier (SVC) wrapped in 5-fold Platt (`sigmoid`) probability calibration (`CalibratedClassifierCV`) with soft-voting probability averaging.
 - **Explainable Predictions:**
   - **Leave-One-Symptom-Out (LOSO) Attribution:** Dynamically identifies and ranks which specific symptoms drove the top prediction based on marginal probability drops.
   - **Differential Candidate Visualizations:** Real-time horizontal bar charts (Altair) displaying the top 3 disease candidates with confidence levels.
@@ -15,8 +15,12 @@ An intelligent, clinically-informed multi-disease risk assessment application bu
   - **Emergency Red-Flag Rules:** Hardcoded critical symptom rules (e.g., chest pain with shortness of breath or diaphoresis) trigger prominent emergency medical alerts regardless of model confidence.
 - **Robust Authentication & Storage:**
   - Parameterized SQLite backend (`data/app.db`) isolating assessments per authenticated user.
-  - Salted `bcrypt` password hashing with minimum length enforcement (>= 8 characters).
-  - Secure CSV export via direct browser download without server-side file pollution.
+  - Salted `bcrypt` password hashing with minimum length enforcement (>= 8 characters) and SQLite-backed login rate limiting (5 failed attempts -> 300s lockout).
+  - Secure CSV export via direct browser download with sanitized filenames and no server-side file pollution.
+- **MLOps Tracking & Quality Gate:**
+  - Inference-only Streamlit app loading pre-built model artifacts from `models/`.
+  - Local MLflow experiment tracking (`sqlite:///mlflow.db`) logging parameters, calibration metrics, version tags, and model artifacts.
+  - Automated quality gate failing the training pipeline if ensemble hold-out macro F1 drops below `0.90`.
 - **Actionable Precautions & PDF Export:**
   - Standardized general safety guidance and "When to Seek Care" triggers for all 10 diseases.
   - Downloadable comprehensive clinical PDF summary report (`fpdf2`).
@@ -66,16 +70,16 @@ For complete details on the synthetic data characteristics and external validati
 
 ## 📊 Measured Model Performance
 
-Real measured numbers extracted from `models/metrics.json` on the cleaned dataset (N=1,429):
+Real measured numbers extracted from `models/metrics.json` on the cleaned dataset (N=1,429; calibrated with `CalibratedClassifierCV(method="sigmoid", cv=5)`):
 
-| Model | Hold-out Accuracy | Hold-out Macro F1 | 5-Fold CV Accuracy (Mean ± Std) | 5-Fold CV Macro F1 (Mean ± Std) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Logistic Regression** | 0.9301 (93.0%) | 0.9306 | 0.9239 ± 0.0090 | 0.9241 ± 0.0088 |
-| **Random Forest** | 0.9650 (96.5%) | 0.9658 | 0.9484 ± 0.0069 | 0.9483 ± 0.0070 |
-| **SVC** | 0.9650 (96.5%) | 0.9660 | 0.9484 ± 0.0070 | 0.9485 ± 0.0070 |
-| **Ensemble (Soft-Voting)** | **0.9580 (95.8%)** | **0.9592** | **0.9449 ± 0.0044** | **0.9450 ± 0.0043** |
+| Model | Hold-out Accuracy | Hold-out Macro F1 | Brier Score | Log Loss | ECE | 5-Fold CV Accuracy (Mean ± Std) | 5-Fold CV Macro F1 (Mean ± Std) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Logistic Regression** | 0.9371 (93.7%) | 0.9382 | 0.1517 | 0.4113 | 0.1474 | 0.9431 ± 0.0091 | 0.9431 ± 0.0088 |
+| **Random Forest** | 0.9615 (96.2%) | 0.9625 | 0.0817 | 0.2637 | 0.0911 | 0.9493 ± 0.0093 | 0.9491 ± 0.0092 |
+| **SVC** | 0.9650 (96.5%) | 0.9660 | 0.1573 | 0.4733 | 0.2231 | 0.9484 ± 0.0075 | 0.9484 ± 0.0073 |
+| **Ensemble (Soft-Voting)** | **0.9615 (96.2%)** | **0.9627** | **0.1139** | **0.3482** | **0.1657** | **0.9510 ± 0.0063** | **0.9511 ± 0.0061** |
 
-*Evaluation methodology: 5-Fold Stratified Cross-Validation on training split, evaluated on an independent 20% stratified hold-out test set with zero feature leakage.*
+*Evaluation methodology: 5-Fold Stratified Cross-Validation on training split (`N=1,143`), evaluated on an independent 20% stratified hold-out test set (`N=286`) with zero feature leakage. Multiclass Brier Score, Log Loss, and 10-bin Expected Calibration Error (ECE) measure probability calibration (lower is better).*
 
 ---
 
@@ -87,14 +91,24 @@ git clone https://github.com/Manojkumar1121/multi_disease_detection.git
 cd multi_disease_detection
 ```
 
-### 2. Install Dependencies
+### 2. Install Dependencies (Python 3.13)
 ```bash
 pip install -r requirements.txt
+# For running tests / development:
+pip install -r requirements-dev.txt
 ```
 
-### 3. Run Application
+### 3. Build Models & Run Application
+Model binaries are not committed to git; build them locally first (also enforced in CI and Docker):
 ```bash
+python train.py --force
 streamlit run app.py
+```
+
+### 4. Docker Build & Run
+```bash
+docker build -t multi-disease-app .
+docker run -p 8501:8501 multi-disease-app
 ```
 
 ---

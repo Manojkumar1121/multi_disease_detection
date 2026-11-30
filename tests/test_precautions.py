@@ -8,7 +8,7 @@ import pytest
 import pandas as pd
 from data import DEFAULT_DATASET_PATH, load_and_clean_data
 from precautions import PRECAUTIONS_DATA, get_precautions_for_disease
-from report import generate_pdf_report
+from report import generate_pdf_report, sanitize_filename
 
 
 def test_precautions_exist_for_all_dataset_diseases():
@@ -55,4 +55,40 @@ def test_pdf_report_generation():
     assert isinstance(pdf_bytes, bytes)
     assert len(pdf_bytes) > 1500
     # PDF header check
+    assert pdf_bytes.startswith(b"%PDF")
+
+
+def test_sanitize_filename():
+    assert sanitize_filename("John Doe") == "John_Doe"
+    assert sanitize_filename("../../etc/passwd") == "passwd"
+    assert sanitize_filename("..\\..\\secret<script>.pdf") == "secret_script_pdf"
+    assert sanitize_filename("   ...   ") == "Patient"
+    assert len(sanitize_filename("A" * 100, max_len=20)) == 20
+
+
+@pytest.mark.parametrize(
+    "patient_name",
+    [
+        "राम कुमार",
+        "محمد علي",
+        "田中太郎",
+        "José García-López",
+        "Елена Петрова",
+    ],
+)
+def test_pdf_report_non_latin_patient_names(patient_name):
+    pdf_bytes = generate_pdf_report(
+        patient_name=patient_name,
+        age=35,
+        symptoms=["fever", "headache"],
+        top_prediction="Flu",
+        confidence=0.82,
+        top3=[{"disease": "Flu", "probability": 0.82}, {"disease": "Migraine", "probability": 0.10}],
+        contributing_symptoms=[{"symptom": "fever", "drop": 0.30, "prob_without": 0.52}],
+        precautions_info=get_precautions_for_disease("Flu"),
+        red_flag_info=(False, []),
+    )
+
+    assert isinstance(pdf_bytes, bytes)
+    assert len(pdf_bytes) > 1500
     assert pdf_bytes.startswith(b"%PDF")
